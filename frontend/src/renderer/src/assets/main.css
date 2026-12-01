@@ -69,6 +69,10 @@
   --warning-border: oklch(0.907 0.054 82);
 }
 
+:root[data-platform='windows'] {
+  font-family: 'DengXian', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+}
+
 @layer base {
   * {
     @apply border-border;
