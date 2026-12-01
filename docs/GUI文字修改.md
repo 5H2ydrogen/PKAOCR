@@ -1,46 +1,14 @@
-# GUI 文字修改指南
+# PKAOCR 界面文字与样式
 
-主要编辑 `src/pyocrpka/gui.py`，保存后重启程序即可。无需重新安装依赖。
+| 修改位置 | 文件 |
+|---|---|
+| 侧栏名称、程序顶部状态 | `frontend/src/renderer/src/App.tsx` |
+| 报销步骤、识别与生成提示 | `frontend/src/renderer/src/pages/Workbench.tsx` |
+| 姓名、购买链接、付款方式 | `frontend/src/renderer/src/components/ReimbursementFields.tsx` |
+| 附件操作或列表提示 | `frontend/src/renderer/src/components/AttachmentPicker.tsx` |
+| 发票字段、类别及表格列名 | `frontend/src/renderer/src/lib/models.ts` |
+| 发票核对和表格操作 | `frontend/src/renderer/src/components/InvoiceEditor.tsx` |
+| 邮箱页面、提交和重试提示 | `frontend/src/renderer/src/pages/EmailIO.tsx` |
+| 主题颜色、字号、间距 | `frontend/src/renderer/src/assets/main.css` |
 
-| 想修改的地方 | 在文件中搜索 |
-| --- | --- |
-| 窗口标题栏 | `self.setWindowTitle` |
-| 界面顶部大标题、副标题 | `title = QLabel`、`subtitle = QLabel` |
-| 姓名、其他付款方式的输入框示例 | `setPlaceholderText` |
-| 填写区域标题 | `01  报销信息` |
-| 上传区域标题、格式和选填说明 | `for key, text, kind, multi in` |
-| 添加、删除按钮 | `class FileInput` 中的 `QPushButton` |
-| 文件数量和拖动说明 | `已选`、`拖动可调整顺序` |
-| OCR 明细表头 | `ITEM_COLUMNS` |
-| 发票号、日期、价税合计等标签 | `for key, text in` |
-| 表格上方提示 | `hint = QLabel` |
-| 添加商品行、删除选中行 | `add_row`、`delete_row` |
-| 确认框和下方说明 | `self.confirm`、`note = QLabel` |
-| 开始识别、生成、打开文件夹 | `self.ocr_button`、`self.generate_button`、`self.open_button` |
-| 运行中、成功、失败的状态文案 | `self.status.setText`、`self.set_status_error` |
-| 字体、颜色、圆角、间距 | `STYLE` |
-| 顶部头像、窗口图标 | 替换透明PNG `src/pyocrpka/assets/app-icon.png`；路径配置在 `paths.py` 的 `APP_ICON` |
-
-例如修改标题：
-
-```python
-title = QLabel("PKAOCR")
-```
-
-例如修改表头，只改右侧中文，不改左侧英文键：
-
-```python
-("net_amount", "金额")
-```
-
-错误提示还分布在这些文件中：
-
-- `src/pyocrpka/validation.py`：必填、文件格式等输入错误。
-- `src/pyocrpka/models.py`：发票号、日期、数值和金额冲突提示。
-- `src/pyocrpka/recognition.py`、`ocr.py`：识别错误。
-- `src/pyocrpka/excel.py`、`output.py`：模板和文件生成错误。
-- `src/pyocrpka/app.py`：应用名称、命令行帮助。
-
-不要把 `PAYMENTS`、`CATEGORIES` 当作纯显示文案随意修改：它们也是校验和 Excel 写入值。不要修改英文数据键、模板表头或信号连接来调整界面措辞。
-
-头像的逻辑尺寸在`gui.py`的`update_logo()`中设置，按`devicePixelRatioF()`生成对应物理像素。不要固定缩小成64个物理像素后再在Retina屏幕放大。
+在 `frontend/` 运行 `npm run dev` 可预览界面。改中文文案时保留字段键和接口值；类别和付款字段还会用于 Python 验证与 Excel 输出。后端验证提示位于 `src/pyocrpka/{validation,models,output,mail}.py`。

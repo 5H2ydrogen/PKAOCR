@@ -40,8 +40,26 @@ Thumbs.db
 /artifacts/
 /models/
 
+# 仅在本机保留的开发测试和验收脚本
+/tests/
+/scripts/
+
 # other 仅提交程序必需的两份空白模板，真实票据/凭证/照片留在本地
 /other/**
 !/other/发票号/
 !/other/发票号/发票号_表1.xlsx
 !/other/发票号/发票号_表2.xlsx
+
+# Electron 本机依赖、缓存与打包结果
+/frontend/node_modules/
+/frontend/out/
+/frontend/.npm-cache/
+/frontend/.eslintcache
+/frontend/.vite/
+/frontend/coverage/
+*.log
+
+# 独立迁移参考及本机邮件设置
+/emailio/
+/.emailio/
+/email-settings.json
