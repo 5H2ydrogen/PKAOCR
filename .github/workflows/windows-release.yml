@@ -42,9 +42,17 @@ jobs:
           Copy-Item -Recurse -Force '.venv/Lib/site-packages/*' "$bundle/python/Lib/site-packages"
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
-          $redist = Get-ChildItem "$visualStudio/VC/Redist/MSVC" -Directory -Filter '14.*' |
-            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-          Copy-Item "$($redist.FullName)/x64/Microsoft.VC143.CRT/*.dll" "$bundle/python" -Force
+          $redist = Get-ChildItem "$visualStudio/VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT" -Directory |
+            Where-Object {
+              (Test-Path -LiteralPath "$($_.FullName)/msvcp140.dll" -PathType Leaf) -and
+              (Test-Path -LiteralPath "$($_.FullName)/msvcp140_1.dll" -PathType Leaf)
+            } |
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $redist) {
+            throw "Could not find the x64 Visual C++ runtime DLLs under $visualStudio/VC/Redist/MSVC."
+          }
+          Write-Host "Using x64 Visual C++ runtime from $($redist.FullName)"
+          Copy-Item "$($redist.FullName)/*.dll" "$bundle/python" -Force
           Copy-Item -Recurse 'src/pyocrpka' "$bundle/src"
           Copy-Item 'other/发票号/发票号_表1.xlsx', 'other/发票号/发票号_表2.xlsx' "$bundle/other/发票号"
           $env:PYTHONHOME = "$bundle/python"
