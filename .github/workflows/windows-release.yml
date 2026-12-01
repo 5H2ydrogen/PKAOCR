@@ -71,14 +71,15 @@ jobs:
           npx.cmd --no-install electron-builder --config electron-builder.windows.yml --win --x64 --dir --publish never
 
       - name: Create and extract release ZIP
-        working-directory: frontend
+        working-directory: frontend/dist
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          Rename-Item -LiteralPath 'dist/win-unpacked' -NewName 'PKAOCR'
-          tar.exe -a -cf 'dist/PKAOCR-Windows-x64.zip' -C 'dist' PKAOCR
+          $python = (Resolve-Path '../../.venv/Scripts/python.exe').Path
+          Rename-Item -LiteralPath 'win-unpacked' -NewName 'PKAOCR'
+          & $python -m zipfile -c 'PKAOCR-Windows-x64.zip' 'PKAOCR'
           $testRoot = Join-Path $env:RUNNER_TEMP 'PKAOCR Release'
           New-Item -ItemType Directory -Force $testRoot | Out-Null
-          tar.exe -xf 'dist/PKAOCR-Windows-x64.zip' -C $testRoot
+          & $python -m zipfile -e 'PKAOCR-Windows-x64.zip' $testRoot
           "PKAOCR_RELEASE_DIR=$(Join-Path $testRoot 'PKAOCR')" >> $env:GITHUB_ENV
 
       - name: Check packaged Python and OCR
