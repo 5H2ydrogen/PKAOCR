@@ -61,20 +61,31 @@ jobs:
           $env:PYTHONUTF8 = '1'
           & "$bundle/python/python.exe" -m pyocrpka --prepare-models
 
-      - name: Build Windows portable executable
+      - name: Build Windows application directory
         working-directory: frontend
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           npm.cmd ci
           npm.cmd run lint
           npm.cmd run build
-          npx.cmd --no-install electron-builder --config electron-builder.windows.yml --win portable --x64 --publish never
+          npx.cmd --no-install electron-builder --config electron-builder.windows.yml --win --x64 --dir --publish never
 
-      - name: Check packaged Python and OCR
+      - name: Create and extract release ZIP
         working-directory: frontend
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $bundle = (Resolve-Path 'dist/win-unpacked/resources/backend').Path
+          Rename-Item -LiteralPath 'dist/win-unpacked' -NewName 'PKAOCR'
+          tar.exe -a -cf 'dist/PKAOCR-Windows-x64.zip' -C 'dist' PKAOCR
+          $testRoot = Join-Path $env:RUNNER_TEMP 'PKAOCR Release'
+          New-Item -ItemType Directory -Force $testRoot | Out-Null
+          tar.exe -xf 'dist/PKAOCR-Windows-x64.zip' -C $testRoot
+          "PKAOCR_RELEASE_DIR=$(Join-Path $testRoot 'PKAOCR')" >> $env:GITHUB_ENV
+
+      - name: Check packaged Python and OCR
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bundle = Join-Path $env:PKAOCR_RELEASE_DIR 'resources/backend'
+          Get-Item "$env:PKAOCR_RELEASE_DIR/PKAOCR.exe", "$bundle/models/manifest.json", "$bundle/other/发票号/发票号_表1.xlsx", "$bundle/other/发票号/发票号_表2.xlsx" | Out-Null
           $env:PYTHONHOME = "$bundle/python"
           $env:PYTHONPATH = "$bundle/src"
           $env:PYTHONNOUSERSITE = '1'
@@ -84,12 +95,16 @@ jobs:
           if (($replies[0] | ConvertFrom-Json).event -ne 'ready') {
             throw 'The packaged Python bridge did not start.'
           }
-          Get-Item 'dist/PKAOCR.exe', "$bundle/other/发票号/发票号_表1.xlsx", "$bundle/other/发票号/发票号_表2.xlsx" | Out-Null
+
+      - name: Launch the extracted application twice
+        timeout-minutes: 4
+        run: node .github/check-release-window.mjs "$env:PKAOCR_RELEASE_DIR/PKAOCR.exe"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-exe
-          path: frontend/dist/PKAOCR.exe
+          name: windows-zip
+          path: frontend/dist/PKAOCR-Windows-x64.zip
+          compression-level: 0
           if-no-files-found: error
           overwrite: true
           retention-days: 7
@@ -102,7 +117,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-exe
+          name: windows-zip
       - name: Publish versioned ZIP
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,7 +126,7 @@ jobs:
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-          previous=$(jq -r --arg run "$run_url" '.[][] | select(.body == $run) | [.tag_name, .draft] | @tsv' <<< "$releases")
+          previous=$(jq -r --arg run "$run_url" '.[][] | select((.body // "") | split("\n") | index($run)) | [.tag_name, .draft] | @tsv' <<< "$releases")
           if [[ -n "$previous" ]]; then
             read -r tag draft <<< "$previous"
             if [[ "$draft" == false ]]; then
@@ -135,10 +150,11 @@ jobs:
 
           version="${tag#v}"
           archive="PKAOCR-$version-Windows-x64.zip"
-          zip -q -0 "$archive" PKAOCR.exe
+          mv PKAOCR-Windows-x64.zip "$archive"
+          notes=$(printf '下载 Windows x64 ZIP 后选择「全部解压」，双击目录内的 PKAOCR.exe。\n\n%s' "$run_url")
           if [[ "${draft:-false}" == true ]]; then
             gh release upload "$tag" "$archive" --clobber
             gh release edit "$tag" --draft=false --latest
           else
-            gh release create "$tag" "$archive" --title "PKAOCR $version" --target "$GITHUB_SHA" --notes "$run_url" --latest
+            gh release create "$tag" "$archive" --title "PKAOCR $version" --target "$GITHUB_SHA" --notes "$notes" --latest
           fi

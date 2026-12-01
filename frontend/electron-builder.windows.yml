@@ -6,5 +6,3 @@ win:
   extraResources:
     - from: build/backend
       to: backend
-portable:
-  artifactName: PKAOCR.exe
