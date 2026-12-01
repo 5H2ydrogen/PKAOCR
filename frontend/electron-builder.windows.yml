@@ -1,0 +1,10 @@
+extends: ./electron-builder.yml
+appId: com.pkaocr.app
+productName: PKAOCR
+win:
+  executableName: PKAOCR
+  extraResources:
+    - from: build/backend
+      to: backend
+portable:
+  artifactName: PKAOCR.exe

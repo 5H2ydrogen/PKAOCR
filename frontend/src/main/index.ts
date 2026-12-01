@@ -16,8 +16,14 @@ import { readMailHistory, recordMailAttachment } from './mail-history'
 import { PythonBackend } from './python'
 import { invoiceCheckUrl } from '../shared/invoice-check'
 
-const projectRoot = resolve(__dirname, '../../..')
-const backend = new PythonBackend(projectRoot)
+const bundledWindows = app.isPackaged && process.platform === 'win32'
+const projectRoot = bundledWindows
+  ? join(process.resourcesPath, 'backend')
+  : resolve(__dirname, '../../..')
+const backend = new PythonBackend(
+  projectRoot,
+  bundledWindows ? join(app.getPath('documents'), 'PKAOCR', 'out') : undefined
+)
 const taskbarIcon = app.isPackaged
   ? undefined
   : nativeImage.createFromPath(join(projectRoot, 'vesna.png'))

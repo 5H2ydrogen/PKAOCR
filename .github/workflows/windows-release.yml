@@ -1,0 +1,136 @@
+name: Windows Release
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pkaocr-windows-release
+  queue: max
+
+jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.13.7'
+          enable-cache: true
+
+      - name: Bundle Python, OCR models and templates
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install 3.12
+          $python = uv python find --managed-python 3.12
+          uv sync --locked --no-dev --no-install-project --python "$python"
+
+          $bundle = Join-Path $PWD 'frontend/build/backend'
+          New-Item -ItemType Directory -Force "$bundle/src", "$bundle/other/发票号" | Out-Null
+          Copy-Item -Recurse (Split-Path -Parent $python) "$bundle/python"
+          Copy-Item -Recurse -Force '.venv/Lib/site-packages/*' "$bundle/python/Lib/site-packages"
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+          $redist = Get-ChildItem "$visualStudio/VC/Redist/MSVC" -Directory -Filter '14.*' |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          Copy-Item "$($redist.FullName)/x64/Microsoft.VC143.CRT/*.dll" "$bundle/python" -Force
+          Copy-Item -Recurse 'src/pyocrpka' "$bundle/src"
+          Copy-Item 'other/发票号/发票号_表1.xlsx', 'other/发票号/发票号_表2.xlsx' "$bundle/other/发票号"
+          $env:PYTHONHOME = "$bundle/python"
+          $env:PYTHONPATH = "$bundle/src"
+          $env:PYTHONNOUSERSITE = '1'
+          $env:PYTHONUTF8 = '1'
+          & "$bundle/python/python.exe" -m pyocrpka --prepare-models
+
+      - name: Build Windows portable executable
+        working-directory: frontend
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm.cmd ci
+          npm.cmd run lint
+          npm.cmd run build
+          npx.cmd --no-install electron-builder --config electron-builder.windows.yml --win portable --x64 --publish never
+
+      - name: Check packaged Python and OCR
+        working-directory: frontend
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bundle = (Resolve-Path 'dist/win-unpacked/resources/backend').Path
+          $env:PYTHONHOME = "$bundle/python"
+          $env:PYTHONPATH = "$bundle/src"
+          $env:PYTHONNOUSERSITE = '1'
+          $env:PYTHONUTF8 = '1'
+          & "$bundle/python/python.exe" -m pyocrpka --prepare-models
+          $replies = @('{"id":1,"method":"check","params":{}}' | & "$bundle/python/python.exe" -u -m pyocrpka --bridge)
+          if (($replies[0] | ConvertFrom-Json).event -ne 'ready') {
+            throw 'The packaged Python bridge did not start.'
+          }
+          Get-Item 'dist/PKAOCR.exe', "$bundle/other/发票号/发票号_表1.xlsx", "$bundle/other/发票号/发票号_表2.xlsx" | Out-Null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: frontend/dist/PKAOCR.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+      - name: Publish versioned ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          previous=$(jq -r --arg run "$run_url" '.[][] | select(.body == $run) | [.tag_name, .draft] | @tsv' <<< "$releases")
+          if [[ -n "$previous" ]]; then
+            read -r tag draft <<< "$previous"
+            if [[ "$draft" == false ]]; then
+              echo "Release $tag has already been published for this push."
+              exit 0
+            fi
+          else
+            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name')
+            release_tags=$(jq -r '.[][].tag_name' <<< "$releases")
+            minor=$(printf '%s\n' "$tags" "$release_tags" | awk -F. '
+              BEGIN { max = -1 }
+              /^v?3\.[0-9]+$/ { if ($2 + 0 > max) max = $2 + 0 }
+              END { print max + 1 }
+            ')
+            if (( minor > 99 )); then
+              echo "::error::PKAOCR 3.99 已是最后一个 3.x 版本。"
+              exit 1
+            fi
+            tag="v3.$minor"
+          fi
+
+          version="${tag#v}"
+          archive="PKAOCR-$version-Windows-x64.zip"
+          zip -q -0 "$archive" PKAOCR.exe
+          if [[ "${draft:-false}" == true ]]; then
+            gh release upload "$tag" "$archive" --clobber
+            gh release edit "$tag" --draft=false --latest
+          else
+            gh release create "$tag" "$archive" --title "PKAOCR $version" --target "$GITHUB_SHA" --notes "$run_url" --latest
+          fi

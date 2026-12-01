@@ -20,20 +20,33 @@ export class PythonBackend {
   private nextId = 0
   busy = false
 
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly bundledOutput?: string
+  ) {}
 
   private start(): Promise<void> {
     if (this.ready) return this.ready
-    const executable =
-      process.env.PKAOCR_PYTHON ||
-      join(
-        this.root,
-        '.venv',
-        ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'])
-      )
+    const executable = this.bundledOutput
+      ? join(this.root, 'python', 'python.exe')
+      : process.env.PKAOCR_PYTHON ||
+        join(
+          this.root,
+          '.venv',
+          ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'])
+        )
     const child = spawn(executable, ['-u', '-m', 'pyocrpka', '--bridge'], {
       cwd: this.root,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      env: {
+        ...process.env,
+        ...(this.bundledOutput && {
+          PYTHONHOME: join(this.root, 'python'),
+          PYTHONPATH: join(this.root, 'src'),
+          PYTHONNOUSERSITE: '1',
+          PKAOCR_OUTPUT_DIR: process.env.PKAOCR_OUTPUT_DIR || this.bundledOutput
+        }),
+        PYTHONIOENCODING: 'utf-8'
+      },
       stdio: 'pipe',
       windowsHide: true
     })
@@ -55,7 +68,13 @@ export class PythonBackend {
         this.pending?.finish({ ok: false, error: { message, interrupted: true } })
         this.pending = null
       }
-      child.once('error', () => fail('无法启动 Python，请在项目根目录执行 uv sync --locked'))
+      child.once('error', () =>
+        fail(
+          this.bundledOutput
+            ? '无法启动内置 Python，请检查 Windows 运行库或重新解压程序'
+            : '无法启动 Python，请在项目根目录执行 uv sync --locked'
+        )
+      )
       child.once('close', () =>
         fail(
           started
